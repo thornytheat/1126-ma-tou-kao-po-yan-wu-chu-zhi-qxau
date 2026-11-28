@@ -12,11 +12,19 @@ from .dwell_estimator.service import learn, estimate_all, duration_evidence
 from .queue_pressure.service import train_pressure, flag_queue
 from .berth_assignment.service import requests, book, committed_blocks
 from .turnaround_review.service import finalize, check_records, outcome_groups
+from .turnaround_review.attribution import attribute_overruns
 
 SAMPLE = Path(__file__).resolve().parents[2] / "sample_data"
 
 def load(name):
     return json.loads((SAMPLE / name).read_text(encoding="utf-8"))
+
+def review_summary(attribution, cleared):
+    short = sum(row.get("estimate_judgment") == "估时偏短" for row in attribution)
+    changed = sum(row.get("switch") == "现场变更" for row in attribution)
+    paused = sum(row.get("switch") == "归因暂缓" for row in attribution)
+    safety = "安全窗与泊位占用检查通过" if cleared else "发现靠泊安全冲突"
+    return f"{safety}；估时偏短 {short} 例、现场工况变更 {changed} 例、暂缓归因 {paused} 例"
 
 def run(capacity: int | None=None) -> dict:
     cap = 7 if capacity is None else capacity
@@ -43,7 +51,19 @@ def run(capacity: int | None=None) -> dict:
     assignments=book(applications,cap)
     audit,bills=finalize(assignments,windows,fleet,controls)
     downtime=try_exceptions(applications,assignments,load("quay_incidents.json"),controls["reefer_fee"])
-    transfer=audit_actual(assignments,load("signed_outturn_logs.json"),controls["horizon"]+120)
+    receipts=load("signed_outturn_logs.json")
+    review_asof=controls["horizon"]+120
+    transfer=audit_actual(assignments,receipts,review_asof)
+    attribution=attribute_overruns(
+        assignments,
+        {call:estimate.high for call,estimate in estimated.items()},
+        receipts,
+        past,
+        moment,
+        fleet,
+        controls["yard"],
+        review_asof,
+    )
     linked={ship.call:ship for ship in fleet}
     groups=outcome_groups(assignments)
     rows=[]
@@ -78,7 +98,7 @@ def run(capacity: int | None=None) -> dict:
              "records":list(risks.values())+queue_accuracy},
             {"title":"靠泊调配","summary":f"本截面配额 {cap}，泊位已登记 {len(committed_blocks(assignments))} 个",
              "records":[asdict(row) for row in assignments]+downtime},
-            {"title":"滞港复核","summary":"安全窗与泊位占用检查通过" if audit.cleared else "发现靠泊安全冲突",
-             "records":check_records(audit,bills)+transfer},
+            {"title":"滞港复核","summary":review_summary(attribution,audit.cleared),
+             "records":check_records(audit,bills)+transfer+attribution},
         ],
     }

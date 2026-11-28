@@ -11,7 +11,7 @@ AI/ML / 传统ML · 集装箱靠港时长预测、候泊超时与靠泊调配
 | M3 | 滞港估计 | 冻结历史 MAD 尺度，按航线与作业负载加权近邻估算占泊上下界 | `src/berthwise/dwell_estimator/neighbors.py` `src/berthwise/dwell_estimator/contracts.py` `src/berthwise/dwell_estimator/service.py` | `tests/test_dwell_estimator.py` |
 | M4 | 候泊风险 | 带惩罚二分类拟合靠泊超时，留出折做平滑分桶校准并拦截异常工况 | `src/berthwise/queue_pressure/hazard.py` `src/berthwise/queue_pressure/contracts.py` `src/berthwise/queue_pressure/service.py` | `tests/test_queue_pressure.py` |
 | M5 | 靠泊调配 | 按冷藏、紧急与承诺窗口分派，潮位净余排序并维护逐泊位不可重叠预留 | `src/berthwise/berth_assignment/planner.py` `src/berthwise/berth_assignment/contracts.py` `src/berthwise/berth_assignment/service.py` | `tests/test_berth_assignment.py` |
-| M6 | 滞港复核 | 独立复核泊位占用冲突和净水深，量化等泊分钟及冷藏箱保障支出 | `src/berthwise/turnaround_review/recheck.py` `src/berthwise/turnaround_review/contracts.py` `src/berthwise/turnaround_review/service.py` | `tests/test_turnaround_review.py` |
+| M6 | 滞港复核 | 独立复核泊位占用冲突和净水深，量化等泊分钟及冷藏箱保障支出；按原排靠单对账签报，工况变更按实靠泊位与岸桥重估上界并归因晚离泊 | `src/berthwise/turnaround_review/recheck.py` `src/berthwise/turnaround_review/handover_log.py` `src/berthwise/turnaround_review/attribution.py` `src/berthwise/turnaround_review/contracts.py` `src/berthwise/turnaround_review/service.py` | `tests/test_turnaround_review.py` `tests/test_turnaround_attribution.py` |
 
 ## 边界案例
 
@@ -27,3 +27,7 @@ AI/ML / 传统ML · 集装箱靠港时长预测、候泊超时与靠泊调配
 | TRAP-44 | 极端吃水和箱量工况 | 直接接收近邻分位数 | 距离拒绝自动放行 | `src/berthwise/dwell_estimator/neighbors.py` | `tests/test_dwell_estimator.py::test_stable_neighbors_and_calibrated_bounds` |
 | TRAP-53 | 批次追加异常大船 | 批归一改变其他位置 | 推断尺度只读取拟合结果 | `src/berthwise/dwell_estimator/neighbors.py` | `tests/test_dwell_estimator.py::test_prediction_is_batch_invariant` |
 | TRAP-54 | 预报或计划粒度变化 | 复用陈旧复核 | 配置与输入内容共同签名 | `src/berthwise/turnaround_review/recheck.py` | `tests/test_turnaround_review.py::test_deterministic_fingerprint_and_upstream_key` |
+| TRAP-55 | 换泊或岸桥变化后沿用原上界 | 用排靠时上界误怪估时，或事后重估纳入超时结案 | 工况有变按实靠工况重估，训练窗严格早于排靠截面；未变沿用原上界 | `src/berthwise/turnaround_review/attribution.py` | `tests/test_turnaround_attribution.py::test_changed_berth_reestimates_with_only_pre_plan_closures` |
+| TRAP-56 | 实靠工况超出训练域 | 强行用近邻分位数判定偏短 | 只记现场变更，估时责任待定 | `src/berthwise/turnaround_review/attribution.py` | `tests/test_turnaround_attribution.py::test_out_of_domain_change_only_records_scene_and_holds_estimate_accountable` |
+| TRAP-57 | 靠晚与占泊超时混为一谈 | 用靠晚吸收估时偏差或反之 | 占泊超上界才记估时偏短，进泊晚于排靠单独记靠晚 | `src/berthwise/turnaround_review/attribution.py` | `tests/test_turnaround_attribution.py::test_late_mooring_is_recorded_independently_from_short_estimate` |
+| TRAP-58 | 签报未签或同版冲突 | 任取一份签报强行归因 | 暂缓归因，估时与靠泊结论均置待定 | `src/berthwise/turnaround_review/attribution.py` | `tests/test_turnaround_attribution.py::test_unsigned_and_conflicting_receipts_pause_attribution` |
